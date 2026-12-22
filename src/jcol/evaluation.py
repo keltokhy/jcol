@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 import polars as pl
 
 from .codebook import Codebook
 
 
-def evaluate(table: pl.DataFrame, codebook: Codebook | dict | str, *, threshold: float = 0.5) -> dict:
+def evaluate(table: pl.DataFrame, codebook: Codebook | dict | str, *, threshold: float = 0.5,
+             labels: str | Path | None = None) -> dict:
+    """Score coded columns against the codebook's gold columns and, under `review`, labels from `jcol review`."""
     book = Codebook.load(codebook)
     if not math.isfinite(threshold) or not 0 <= threshold <= 1:
         raise ValueError("threshold must be between 0 and 1")
@@ -41,12 +44,12 @@ def evaluate(table: pl.DataFrame, codebook: Codebook | dict | str, *, threshold:
         if spec.kind == "score":
             metrics["mae"] = sum(abs(g - p) for g, p, _ in pairs) / n if n else None
         else:
-            labels = [0, 1] if spec.kind == "noul" else list(spec.options)
-            confusion = {str(g): {str(p): 0 for p in labels} for g in labels}
+            choices = [0, 1] if spec.kind == "noul" else list(spec.options)
+            confusion = {str(g): {str(p): 0 for p in choices} for g in choices}
             for g, p, _ in pairs:
                 confusion[str(g)][str(p)] += 1
             classes = {}
-            for label in labels:
+            for label in choices:
                 true_positive = sum(g == label and p == label for g, p, _ in pairs)
                 support = sum(g == label for g, _, _ in pairs)
                 predicted_count = sum(p == label for _, p, _ in pairs)
@@ -60,6 +63,13 @@ def evaluate(table: pl.DataFrame, codebook: Codebook | dict | str, *, threshold:
             if spec.kind == "noul":
                 metrics["brier_score"] = sum((g - probability) ** 2 for g, _, probability in pairs) / n if n else None
         report["columns"][spec.name] = metrics
+    if labels is not None:
+        from .review import Labels, Review
+
+        saved = Labels(labels, must_exist=True)
+        reviewed = {column for column, _ in saved.entries}
+        report["review"] = Review(table, book, saved, threshold=threshold,
+                                  columns=[v.spec.name for v in book.variables if v.spec.name in reviewed]).report()
     return report
 
 

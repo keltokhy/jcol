@@ -19,7 +19,7 @@ from . import __version__
 from .batch import annotate, prepare, validate_settings
 from .codebook import Codebook
 from jevkit_runtime.cli import parse_budget
-from jevkit_runtime import Budget, JevError, JevFatal, Settings
+from jevkit_runtime import Budget, JevError, JevFatal, Progress, Settings
 from .core import PROVIDERS
 from .evaluation import evaluate
 from .project import read_project
@@ -118,7 +118,20 @@ def parser() -> Parser:
     _input(p)
     p.add_argument("--codebook", required=True, type=Path)
     p.add_argument("--threshold", type=float, default=0.5)
+    p.add_argument("--labels", type=Path, help="also score the labels saved by jcol review")
     p.add_argument("--report", type=Path)
+
+    p = command("review", "Label a random sample by hand in the browser and see how accurate each column is; no API key needed.")
+    p.add_argument("file", help="coded table: the output of jcol run")
+    p.add_argument("--input-format", choices=FORMATS, help="otherwise inferred from extension")
+    p.add_argument("--codebook", required=True, type=Path)
+    p.add_argument("--columns", nargs="+", metavar="NAME", help="review only these codebook columns (default: all)")
+    p.add_argument("--sample", type=int, default=50, metavar="N", help="rows to label (default: 50); raise it later to continue")
+    p.add_argument("--threshold", type=float, default=0.5, help="probability from which a binary column counts as yes")
+    p.add_argument("--labels", type=Path, help="where labels are saved (default: CODEBOOK.labels.csv)")
+    p.add_argument("--port", type=int, default=8766)
+    p.add_argument("--no-open", action="store_true", help="do not open a browser window")
+    p.add_argument("--report", type=Path, help="write the results as JSON when the review ends")
 
     p = command("doctor", "Check local configuration; optionally probe endpoint reachability.")
     _backend(p)
@@ -304,16 +317,47 @@ def _run(a):
         _emit(a, data)
         return 0
 
-    def progress(state):
-        _summary(a, f"{state['filled']}/{state['total']} cells; ${state['stats']['dollars']:.4f}")
-
-    result = annotate(df, book, project=a.project, api=a.api, model=a.model, budget=a.budget,
-                      concurrency=a.concurrency, max_chars=a.max_chars, cache=not a.no_cache,
-                      progress=progress if sys.stderr.isatty() and not a.quiet else None)
+    with Progress("jcol", unit="cells", err=sys.stderr, show=not a.quiet) as progress:
+        result = annotate(df, book, project=a.project, api=a.api, model=a.model, budget=a.budget,
+                          concurrency=a.concurrency, max_chars=a.max_chars, cache=not a.no_cache,
+                          progress=progress)
     _write(result.table, a)
-    _summary(a, f"{'complete' if result.complete else 'partial'}; wrote {a.output}; project {a.project or 'disabled'}")
+    if result.complete:
+        state = "complete"
+    elif result.metadata["fatal"]:
+        state = f"partial, stopped by an error: {_redact(result.metadata['fatal'])}"
+    elif result.metadata["stats"]["over_budget"]:
+        state = f"partial, stopped at the ${a.budget:g} budget; repeat the command to continue"
+    else:
+        state = "partial, some rows failed; repeat the command to retry them"
+    _summary(a, f"{state}; wrote {a.output}; project {a.project or 'disabled'}")
     _emit(a, {"run": result.metadata, "evaluation": result.evaluation}, table_stream=a.output == "-")
     return 0 if result.complete else 2
+
+
+def _review(a):
+    from .review import Labels, Review
+    from .review_app import serve
+
+    if a.file == "-":
+        raise ValueError("review reads a file, not stdin")
+    a.labels = a.labels or a.codebook.with_suffix(".labels.csv")
+    _paths([a.file, a.codebook], [a.labels, a.report])
+    review = Review(_read(a), a.codebook, Labels(a.labels), columns=a.columns, sample=a.sample, threshold=a.threshold)
+    _summary(a, f"reviewing {review.size} of {len(review.order)} coded rows; labels are saved in {a.labels}")
+    _summary(a, f"http://127.0.0.1:{a.port} (Ctrl-C when you are done)")
+    serve(review, source=Path(a.file).name, port=a.port, open_browser=not a.no_open)
+    report = review.report()
+    for name, column in report["columns"].items():
+        if column["labeled"]:
+            low, high = column["agreement_95"]
+            _summary(a, f"{name}: agrees with your labels on {column['agreement']:.0%} of {column['labeled']} rows "
+                        f"(95% interval {low:.0%} to {high:.0%})")
+        else:
+            _summary(a, f"{name}: no labeled rows")
+    if a.json or a.report:
+        _emit(a, report)
+    return 0
 
 
 def _dispatch(a):
@@ -359,8 +403,10 @@ def _dispatch(a):
         _emit(a, {**status, "output": a.output}, table_stream=a.output == "-")
         _summary(a, f"exported {'complete' if status['complete'] else 'partial'} results to {a.output}")
     elif a.command == "evaluate":
-        _paths([a.file, a.codebook], [a.report])
-        _emit(a, evaluate(_read(a), a.codebook, threshold=a.threshold))
+        _paths([a.file, a.codebook, a.labels], [a.report])
+        _emit(a, evaluate(_read(a), a.codebook, threshold=a.threshold, labels=a.labels))
+    elif a.command == "review":
+        return _review(a)
     return 0
 
 

@@ -287,3 +287,19 @@ def test_invalid_usage_stops_batch_without_hanging_or_sending_more_rows(df, monk
     result = asyncio.run(go())
     assert not result.complete and "usage metadata" in result.metadata["fatal"]
     assert len(calls) == 1
+
+
+def test_progress_takes_a_callback_or_a_runtime_line(df, api):
+    import io
+
+    from jevkit_runtime import Progress
+
+    api.delay = 1.2
+    seen = []
+    jcol.annotate(df, BOOK, cache=False, concurrency=1, progress=seen.append)
+    assert seen and set(seen[0]) == {"filled", "total", "stats"} and seen[0]["total"] == 9
+
+    api.delay = 0.3
+    line = Progress("jcol", unit="cells", err=io.StringIO())
+    jcol.annotate(df, BOOK, cache=False, concurrency=1, progress=line)
+    assert line.total == 9 and 0 < line.done <= 9

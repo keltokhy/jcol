@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.0
+
+- Add `jcol review`: label a random sample of a coded table by hand in a local page, with the model's
+  answers hidden, and see how often each column agrees with you, the shares of the table corrected by
+  your labels, 95% ranges for both, and every row where you disagree. It needs no API key. Labels are
+  saved by text in a CSV, so after editing a definition and running again they score the new output.
+- `jcol evaluate --labels FILE` and `evaluate(..., labels=...)` report the same scores offline.
+- `jcol run` shows one live line on a terminal: cells done, speed, time left, and the cost so far and
+  projected, or how far the budget will reach. `annotate(progress=...)` takes a runtime `Progress` as well as
+  a function. Requires `jevkit-runtime` 0.4.5.
+- A partial `jcol run` says why it stopped: an API error, the budget, or rows that failed.
+
 ## 0.7.1
 
 - Needs polars 1.10 or later (was 1.0). Earlier versions print a warning to stderr when reading a table
