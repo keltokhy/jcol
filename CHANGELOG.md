@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 - Add `jcol review`: label a random sample of a coded table by hand in a local page, with the model's
   answers hidden, and see how often each column agrees with you, the shares of the table corrected by
