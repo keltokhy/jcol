@@ -65,6 +65,7 @@ jcol init --input review --name refund_request \
 jcol validate reviews.csv --codebook codebook.json
 jcol run reviews.csv --codebook codebook.json --dry-run
 jcol run reviews.csv --codebook codebook.json -o coded.parquet --budget 0.25
+jcol review coded.parquet --codebook codebook.json
 jcol status coded.parquet.jcol.sqlite
 jcol export coded.parquet.jcol.sqlite --source reviews.csv -o recovered.csv
 ```
@@ -82,6 +83,7 @@ including its schema and row order. `status` and `export` can read an active pro
 | `run` | Annotate, checkpoint, resume and write results |
 | `status` | Read completion per saved column |
 | `export` | Recover saved results, including partial results |
+| `review` | Label a random sample by hand and see how accurate each column is |
 | `evaluate` | Compare predictions with supplied reviewed labels |
 | `doctor` | Inspect configuration without revealing keys |
 | `browse` | Open the optional local browser interface |
@@ -116,7 +118,7 @@ Without `--json`, `run` and `evaluate` retain their original unwrapped report fo
 With `-o -`, stdout contains only the table (or the raw codebook for `init`). Run/export
 reports go to `--report` or stderr; errors also go to stderr. Use `--quiet` to suppress
 human summaries and terminal progress when parsing stderr as JSON. Help and version are
-always text. `browse` does not support JSON output.
+always text. `review` prints its results as JSON only with `--json` or `--report`. `browse` does not support JSON output.
 
 Exit codes: **0** success (including exporting partial results or discovering missing
 credentials with `doctor`), **1** invalid input or execution failure, **2** partial annotation,
@@ -216,6 +218,37 @@ object. In a notebook or another running event loop, use `await jcol.annotate_as
 Call `jcol.evaluate(dataframe, codebook)` to evaluate existing predictions without model calls.
 
 ## Validation
+
+### Check a column by hand
+
+```bash
+jcol review coded.parquet --codebook codebook.json
+```
+
+This opens a local page that shows 50 random rows one at a time. Answer each codebook question with the
+number keys; the model's answers stay hidden until the end. It needs no API key and sends nothing out.
+The results give, for each column:
+
+- how often the model agrees with you, with a 95% range for the whole table;
+- the share of the table in each category as the model has it, and corrected by your labels, with a range;
+- every row where you disagree, to read again.
+
+Labels are saved after each answer in `CODEBOOK.labels.csv` (`--labels PATH` to choose), so you can stop and
+continue. They are matched by the text of the codebook's inputs, not by row number. After editing a
+definition, run it to a new output and review that with the same labels file: the rows you labeled are
+scored again at once. `jcol evaluate coded.parquet --codebook codebook.json --labels codebook.labels.csv`
+prints the same scores as JSON without opening a page.
+
+- Labels used to improve a definition flatter it. Label new rows (`--sample 100`, or the button under the
+  results) before quoting a number.
+- The ranges cover sampling error, not mistakes in your labels. With 50 labels the correction to a rare
+  category is mostly noise, which its range shows.
+- Rows without an answer in every reviewed column are not sampled. Skipped rows are not counted, and the
+  report says how many there were and how many labels changed after the results were shown.
+- `--columns NAME` reviews part of a codebook. A binary column counts as yes from `--threshold` (0.5).
+  A scale is compared at its nearest level.
+
+### Compare with a label column
 
 Evaluation reports labeled rows, evaluated rows, missing predictions and coverage alongside
 metrics. Missing labels are excluded. Missing predictions reduce coverage and are excluded
@@ -338,9 +371,9 @@ uv build          # source distribution and wheel
 CI runs tests and installs the built wheel outside the checkout on Python 3.10 and 3.13,
 checking the CLI, public imports and packaged browser assets.
 
-`codebook.py`, `batch.py`, `evaluation.py` and `project.py` implement the reusable workflow.
+`codebook.py`, `batch.py`, `evaluation.py`, `review.py` and `project.py` implement the reusable workflow.
 `engine.py` is the shared scheduler; `core.py` and `pool.py` implement API calls and caching.
-`app.py` and `static/index.html` implement the browser. MIT license.
+`app.py` and `static/index.html` implement the browser, `review_app.py` and `static/review.html` the review page. MIT license.
 
 ## Shared JevKit development
 

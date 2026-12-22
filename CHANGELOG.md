@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Add `jcol review`: label a random sample of a coded table by hand in a local page, with the model's
+  answers hidden, and see how often each column agrees with you, the shares of the table corrected by
+  your labels, 95% ranges for both, and every row where you disagree. It needs no API key. Labels are
+  saved by text in a CSV, so after editing a definition and running again they score the new output.
+- `jcol evaluate --labels FILE` and `evaluate(..., labels=...)` report the same scores offline.
+
 ## 0.7.1
 
 - Needs polars 1.10 or later (was 1.0). Earlier versions print a warning to stderr when reading a table
