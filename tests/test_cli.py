@@ -275,3 +275,13 @@ def test_interrupt_exit_and_machine_error_redaction(source, monkeypatch, capsys)
     failure("doctor", "--json")
     output = capsys.readouterr().out
     assert "test-key" not in output and "[redacted]" in output
+
+
+def test_a_partial_run_says_why_it_stopped(source, api, tmp_path, capsys):
+    table, book = source
+    run = ("run", table, "--codebook", book, "--no-cache", "--concurrency", 1, "--report", tmp_path / "r.json")
+    failure(*run, "-o", tmp_path / "a.csv", "--budget", "0.0001", code=2)
+    assert "stopped at the $0.0001 budget" in capsys.readouterr().err
+    api.status = 402
+    failure(*run, "-o", tmp_path / "b.csv", code=2)
+    assert "stopped by an error" in (err := capsys.readouterr().err) and "scripted 402" in err

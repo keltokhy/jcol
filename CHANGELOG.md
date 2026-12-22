@@ -7,6 +7,10 @@
   your labels, 95% ranges for both, and every row where you disagree. It needs no API key. Labels are
   saved by text in a CSV, so after editing a definition and running again they score the new output.
 - `jcol evaluate --labels FILE` and `evaluate(..., labels=...)` report the same scores offline.
+- `jcol run` shows one live line on a terminal: cells done, speed, time left, and the cost so far and
+  projected, or how far the budget will reach. `annotate(progress=...)` takes a runtime `Progress` as well as
+  a function. Requires `jevkit-runtime` 0.4.5.
+- A partial `jcol run` says why it stopped: an API error, the budget, or rows that failed.
 
 ## 0.7.1
 

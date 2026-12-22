@@ -19,7 +19,7 @@ from . import __version__
 from .batch import annotate, prepare, validate_settings
 from .codebook import Codebook
 from jevkit_runtime.cli import parse_budget
-from jevkit_runtime import Budget, JevError, JevFatal, Settings
+from jevkit_runtime import Budget, JevError, JevFatal, Progress, Settings
 from .core import PROVIDERS
 from .evaluation import evaluate
 from .project import read_project
@@ -317,14 +317,20 @@ def _run(a):
         _emit(a, data)
         return 0
 
-    def progress(state):
-        _summary(a, f"{state['filled']}/{state['total']} cells; ${state['stats']['dollars']:.4f}")
-
-    result = annotate(df, book, project=a.project, api=a.api, model=a.model, budget=a.budget,
-                      concurrency=a.concurrency, max_chars=a.max_chars, cache=not a.no_cache,
-                      progress=progress if sys.stderr.isatty() and not a.quiet else None)
+    with Progress("jcol", unit="cells", err=sys.stderr, show=not a.quiet) as progress:
+        result = annotate(df, book, project=a.project, api=a.api, model=a.model, budget=a.budget,
+                          concurrency=a.concurrency, max_chars=a.max_chars, cache=not a.no_cache,
+                          progress=progress)
     _write(result.table, a)
-    _summary(a, f"{'complete' if result.complete else 'partial'}; wrote {a.output}; project {a.project or 'disabled'}")
+    if result.complete:
+        state = "complete"
+    elif result.metadata["fatal"]:
+        state = f"partial, stopped by an error: {_redact(result.metadata['fatal'])}"
+    elif result.metadata["stats"]["over_budget"]:
+        state = f"partial, stopped at the ${a.budget:g} budget; repeat the command to continue"
+    else:
+        state = "partial, some rows failed; repeat the command to retry them"
+    _summary(a, f"{state}; wrote {a.output}; project {a.project or 'disabled'}")
     _emit(a, {"run": result.metadata, "evaluation": result.evaluation}, table_stream=a.output == "-")
     return 0 if result.complete else 2
 
